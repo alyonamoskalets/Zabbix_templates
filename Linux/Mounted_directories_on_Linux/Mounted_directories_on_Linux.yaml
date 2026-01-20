@@ -1,0 +1,104 @@
+zabbix_export:
+  version: '6.4'
+  template_groups:
+    - uuid: bcb1a2cf5f00485dba893532a87f6245
+      name: Custom
+    - uuid: 09f9f40dea9443768c1d4a4a2123183a
+      name: Custom/Linux
+  templates:
+    - uuid: 71fe6f0aa93c46c69fcd8e521df7471d
+      template: 'Mounted directories on Linux by AM'
+      name: 'Mounted directories on Linux by AM'
+      description: |
+       Executes a Bash script* located on the target host every 1 minute.
+       Generates a JSON output.
+       Discovers all mounted directories of type CIFS.
+       Checks the availability of each mounted directory.
+       ----------
+       Triggers a HIGH severity event if mounted directory has been unmounted.
+       Triggers an AVERAGE severity event if the destination of the mounted directory has been changed.
+       Triggers an AVERAGE severity event if the quantity of the mounted directories has been changed.
+       ----------
+       IMPORTANT: Zabbix Agent configuration file (zabbix_agentd.conf) must be changed:
+       Timeout=30 (to adjust)
+       AllowKey=system.run["/path/to/script"] or AllowKey=system.run[*] (consider security!)
+       ----------
+       *The script must be present in the directory on the target host specified by a local macro: {$SCRIPT.NAME}
+
+       ----------
+       Template author:
+       https://github.com/alyonamoskalets
+      vendor:
+        name: alyonamoskalets
+        version: 6.4-0
+      groups:
+        - name: Custom
+        - name: Custom/Linux
+      items:
+        - uuid: a69c8ac483d844dda10a2289dd2bf4ea
+          name: 'Get data'
+          key: 'system.run["{$SCRIPT.NAME}"]'
+          history: 7d
+          value_type: TEXT
+          trends: '0'
+          tags:
+            - tag: component
+              value: filesystem
+            - tag: component
+              value: raw
+          triggers:
+            - uuid: 44fa7564fe5c4c1697136b846346598d
+              expression: 'change(/Mounted directories on Linux by AM/system.run["{$SCRIPT.NAME}"])<>0'
+              recovery_mode: NONE
+              name: 'Quantity of mounted directories has been changed'
+              priority: AVERAGE
+              manual_close: 'YES'
+      discovery_rules:
+        - uuid: 1ae918421733469abb18b7e9f82c7fc4
+          name: 'Discover mounted directories'
+          type: DEPENDENT
+          key: fs.mountpoint.discovery
+          delay: '0'
+          item_prototypes:
+            - uuid: 6ecb0802932a4793be4d6d87c7df2a91
+              name: '{#FSMOUNT}'
+              type: DEPENDENT
+              key: 'path[{#FSMOUNT}]'
+              delay: '0'
+              history: 7d
+              value_type: TEXT
+              trends: '0'
+              preprocessing:
+                - type: JSONPATH
+                  parameters:
+                    - '$[?(@.path_mnt==''{#FSMOUNT}'')].path_remote.first()'
+              master_item:
+                key: 'system.run["{$SCRIPT.NAME}"]'
+              trigger_prototypes:
+                - uuid: 9272c161e1724bdca4abac0a22de0dec
+                  expression: 'change(/Mounted directories on Linux by AM/path[{#FSMOUNT}])<>0 and nodata(/Mounted directories on Linux by AM/path[{#FSMOUNT}],5m,"strict")=0'
+                  name: 'Destination path for {#FSMOUNT} changed'
+                  priority: AVERAGE
+                  manual_close: 'YES'
+                - uuid: b235fede53c44972b7f1f7f5c267895a
+                  expression: 'nodata(/Mounted directories on Linux by AM/path[{#FSMOUNT}],5m,"strict")=1'
+                  name: '{#FSMOUNT} has been unmounted'
+                  priority: HIGH
+                  manual_close: 'YES'
+          master_item:
+            key: 'system.run["{$SCRIPT.NAME}"]'
+          lld_macro_paths:
+            - lld_macro: '{#FSMOUNT}'
+              path: $.path_mnt
+            - lld_macro: '{#FSREMOTE}'
+              path: $.path_remote
+      tags:
+        - tag: class
+          value: os
+        - tag: component
+          value: filesystem
+        - tag: target
+          value: linux
+      macros:
+        - macro: '{$SCRIPT.NAME}'
+          value: /etc/zabbix/scripts/Get_mounts.sh

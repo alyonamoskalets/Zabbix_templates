@@ -1,0 +1,105 @@
+zabbix_export:
+  version: '6.4'
+  template_groups:
+    - uuid: bcb1a2cf5f00485dba893532a87f6245
+      name: Custom
+    - uuid: cade2fc914ea4dac8a2acff835e6a31c
+      name: Custom/Web
+  templates:
+    - uuid: 71fe6f0aa93c46c69fcd8e521df7471d
+      template: 'Cloudflare DNS zone status by AM'
+      name: 'Cloudflare DNS zone status by AM'
+      description: |
+       Checks the specified Cloudflare DNS zone status every 1 hour.
+       ----------
+       USAGE: Zabbix host must be created:
+       1) without any interfaces;
+       2) linked to this template;
+       3) the following local macro must be defined for the created host:
+       
+       {$CLOUDFLARE.ZONE_ID}
+       ----------
+       Cloudflare API reference:
+       [latest] https://developers.cloudflare.com/api/resources/zones/methods/list/
+       ----------
+       Template author:
+       https://github.com/alyonamoskalets
+      vendor:
+        name: alyonamoskalets
+        version: 6.4-0
+      groups:
+        - name: Custom
+        - name: Custom/Web
+      items:
+        - uuid: 5667aa52b3fc413bac1d80d38186a339
+          name: 'Get data'
+          type: SCRIPT
+          key: cloudflare.get
+          delay: 1h
+          value_type: TEXT
+          trends: '0'
+          params: |
+            var res = null;
+            try {
+                var params = JSON.parse(value);
+                var req = new HttpRequest();
+                req.addHeader("Content-Type: application/json");
+                req.addHeader("Authorization: Bearer " + params.api_token);
+                res = req.get(params.url + "/zones/" + params.zone_id);
+                if (req.getStatus() != 200) { throw new Error(req.getStatus()); }
+            }
+            catch (error) {
+                Zabbix.log(4, "Cloudflare DNS check error: " + error.message);
+                res = JSON.stringify({"Error": error.message});
+            }
+            return res;
+          timeout: '{$CLOUDFLARE.GET_DATA.TIMEOUT}'
+          parameters:
+            - name: api_token
+              value: '{$CLOUDFLARE.API.TOKEN}'
+            - name: url
+              value: '{$CLOUDFLARE.API.URL}'
+            - name: zone_id
+              value: '{$CLOUDFLARE.ZONE_ID}'
+        - uuid: 1239ea8a976d46d6b99ffeabf39da6bb
+          name: 'Check DNS status'
+          type: DEPENDENT
+          key: cloudflare.get.status
+          delay: '0'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.result.status
+              error_handler: CUSTOM_VALUE
+              error_handler_params: '0'
+            - type: REGEX
+              parameters:
+                - active
+                - '1'
+              error_handler: CUSTOM_VALUE
+              error_handler_params: '0'
+          master_item:
+            key: cloudflare.get
+          triggers:
+            - uuid: 69c4680af9e24d839a70f3cb8d1cc618
+              expression: 'last(/Cloudflare DNS zone status by AM/cloudflare.get.status)<>1'
+              name: 'Public DNS is not available'
+              opdata: 'API response: {ITEM.LASTVALUE1}'
+              priority: HIGH
+              manual_close: 'YES'
+      tags:
+        - tag: class
+          value: service
+        - tag: class
+          value: network
+        - tag: target
+          value: cloud
+        - tag: target
+          value: cloudflare
+      macros:
+        - macro: '{$CLOUDFLARE.API.URL}'
+          value: 'https://api.cloudflare.com/client/v4'
+          description: "The URL of Cloudflare API endpoint."
+        - macro: '{$CLOUDFLARE.GET_DATA.TIMEOUT}'
+          value: 10s
+          description: "Response timeout for Cloudflare API."

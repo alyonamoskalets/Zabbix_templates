@@ -1,0 +1,368 @@
+zabbix_export:
+  version: '6.4'
+  template_groups:
+    - uuid: bcb1a2cf5f00485dba893532a87f6245
+      name: Custom
+    - uuid: cade2fc914ea4dac8a2acff835e6a31c
+      name: Custom/Web
+  templates:
+    - uuid: bcb54ebec2214eec9fcc7dd3ecedb301
+      template: 'Hetzner StorageBox status by AM'
+      name: 'Hetzner StorageBox status by AM'
+      description: |
+       Checks the specified Hetzner StorageBox account status every 3 hours.
+       Triggers an AVERAGE severity event if functional statuses change.
+       Triggers a AVERAGE severity event if disk space is low.
+       Triggers a HIGH severity event if disk space is critically low.
+       Triggers a DISASTER severity event if cloud storage itself is not available anymore.
+       ----------
+       USAGE: Zabbix host must be created:
+       1) without any interfaces;
+       2) linked to this template;
+       3) the following local macros must be defined for the created host:
+       
+       {$HETZNER.SB.API.PASSWORD}
+       {$HETZNER.SB.API.USERNAME}
+       {$HETZNER.SB.API.TOKEN}
+       {$HETZNER.SB.API.ID}
+       ----------
+       Hetzner API reference:
+       [latest] https://docs.hetzner.cloud/reference/hetzner#storage-boxes-list-storage-boxes
+       [deprecated] https://robot.hetzner.com/doc/webservice/en.html#get-storagebox
+       ----------
+       Template author:
+       https://github.com/alyonamoskalets
+      vendor:
+        name: alyonamoskalets
+        version: 6.4-0
+      groups:
+        - name: Custom
+        - name: Custom/Web
+      items:
+        - uuid: 4ba1909622384bd6a1b18765a2de8007
+          name: 'Get data'
+          type: SCRIPT
+          key: hetzner.sb.get
+          delay: 3h
+          value_type: TEXT
+          trends: '0'
+          params: |
+            var res = null;
+            try {
+                var params = JSON.parse(value);
+                var req = new HttpRequest();
+                req.addHeader("Content-Type: application/json");
+                req.addHeader("Authorization: Bearer " + params.token);
+                res = req.get(params.url + "/" + params.id);
+                if (req.getStatus() != 200) { throw new Error(req.getStatus()); }
+            }
+            catch (error) {
+                Zabbix.log(4, "Hetzner StorageBox check error: " + error.message);
+                res = JSON.stringify({"Error": error.message});
+            }
+            return res;
+          description: |
+            https://robot.hetzner.com/doc/webservice/en.html#get-storagebox-storagebox-id
+            https://docs.hetzner.cloud/reference/hetzner#storage-boxes-get-a-storage-box
+          timeout: '{$HETZNER.SB.API.TIMEOUT}'
+          parameters:
+            - name: id
+              value: '{$HETZNER.SB.API.ID}'
+            - name: token
+              value: '{$HETZNER.SB.API.TOKEN}'
+            - name: url
+              value: '{$HETZNER.SB.API.URL}'
+        - uuid: 7da6ff33d6094f43b63e44cbbecd5027
+          name: 'Get access settings'
+          type: DEPENDENT
+          key: hetzner.sb.get.access
+          delay: '0'
+          value_type: TEXT
+          trends: '0'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.storage_box.access_settings
+          master_item:
+            key: hetzner.sb.get
+        - uuid: 825bc5c8ef4447e28852ddd9fa293dc3
+          name: 'Access: external reachability'
+          type: DEPENDENT
+          key: 'hetzner.sb.get.access[ext]'
+          delay: '0'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.reachable_externally
+            - type: REGEX
+              parameters:
+                - 'true'
+                - '1'
+              error_handler: CUSTOM_VALUE
+              error_handler_params: '0'
+          master_item:
+            key: hetzner.sb.get.access
+          triggers:
+            - uuid: 8b5e666f369045e783e1aeef92a80fe8
+              expression: 'last(/Hetzner StorageBox status by AM/hetzner.sb.get.access[ext])=0'
+              recovery_mode: RECOVERY_EXPRESSION
+              recovery_expression: 'last(/Hetzner StorageBox status by AM/hetzner.sb.get.access[ext])=1'
+              name: 'External reachability service is not active'
+              priority: AVERAGE
+              manual_close: 'YES'
+        - uuid: aa4d9632e7f74bb3abf62bee803e6171
+          name: 'Access: SMB'
+          type: DEPENDENT
+          key: 'hetzner.sb.get.access[smb]'
+          delay: '0'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.samba_enabled
+            - type: REGEX
+              parameters:
+                - 'true'
+                - '1'
+              error_handler: CUSTOM_VALUE
+              error_handler_params: '0'
+          master_item:
+            key: hetzner.sb.get.access
+          triggers:
+            - uuid: 7ca49b339ddc433b80d0e3cc0e970569
+              expression: 'last(/Hetzner StorageBox status by AM/hetzner.sb.get.access[smb])=0'
+              recovery_mode: RECOVERY_EXPRESSION
+              recovery_expression: 'last(/Hetzner StorageBox status by AM/hetzner.sb.get.access[smb])=1'
+              name: 'SMB service is not active'
+              priority: AVERAGE
+              manual_close: 'YES'
+        - uuid: 1f4914db95494d0b84134cc10f623a3c
+          name: 'Access: SSH'
+          type: DEPENDENT
+          key: 'hetzner.sb.get.access[ssh]'
+          delay: '0'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.ssh_enabled
+            - type: REGEX
+              parameters:
+                - 'true'
+                - '1'
+              error_handler: CUSTOM_VALUE
+              error_handler_params: '0'
+          master_item:
+            key: hetzner.sb.get.access
+          triggers:
+            - uuid: e2cc3817f6d04fdf96368ac5f8510183
+              expression: 'last(/Hetzner StorageBox status by AM/hetzner.sb.get.access[ssh])=0'
+              recovery_mode: RECOVERY_EXPRESSION
+              recovery_expression: 'last(/Hetzner StorageBox status by AM/hetzner.sb.get.access[ssh])=1'
+              name: 'SSH service is not active'
+              priority: WARNING
+              manual_close: 'YES'
+        - uuid: be8dd707820b476cbf8a3dce4edb4425
+          name: 'Access: ZFS'
+          type: DEPENDENT
+          key: 'hetzner.sb.get.access[zfs]'
+          delay: '0'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.zfs_enabled
+            - type: REGEX
+              parameters:
+                - 'true'
+                - '1'
+              error_handler: CUSTOM_VALUE
+              error_handler_params: '0'
+          master_item:
+            key: hetzner.sb.get.access
+          triggers:
+            - uuid: 3874aa1d60de4ceb9ccc975bc3c8ba2b
+              expression: 'last(/Hetzner StorageBox status by AM/hetzner.sb.get.access[zfs])=0'
+              recovery_mode: RECOVERY_EXPRESSION
+              recovery_expression: 'last(/Hetzner StorageBox status by AM/hetzner.sb.get.access[zfs])=1'
+              name: 'ZFS service is not active'
+              priority: WARNING
+              manual_close: 'YES'
+        - uuid: b3bd023cb5784adca53838d22e75c0d8
+          name: 'Disk: Free'
+          type: CALCULATED
+          key: 'hetzner.sb.get.disk[free]'
+          delay: 3h
+          units: B
+          params: 'last(//hetzner.sb.get.disk[total])-last(//hetzner.sb.get.disk[usage])'
+          triggers:
+            - uuid: 508af0b0b9d745b1a60658ef7cdb21e1
+              expression: 'last(/Hetzner StorageBox status by AM/hetzner.sb.get.disk[free])<15'
+              name: 'Disk space is critically low'
+              priority: HIGH
+              manual_close: 'YES'
+            - uuid: a0275484f5b44fc1871a560475f41aee
+              expression: 'last(/Hetzner StorageBox status by AM/hetzner.sb.get.disk[free])<40'
+              name: 'Disk space is low'
+              priority: AVERAGE
+              manual_close: 'YES'
+        - uuid: 443f7dc651b64294a27d2e3b27a24d38
+          name: 'Disk: Total'
+          type: DEPENDENT
+          key: 'hetzner.sb.get.disk[total]'
+          delay: '0'
+          units: B
+          description: "Original value is in B"
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.storage_box.storage_box_type.size
+          master_item:
+            key: hetzner.sb.get
+        - uuid: dcae70d0659445acbb5bc03b13fbc0f8
+          name: 'Disk: Usage'
+          type: DEPENDENT
+          key: 'hetzner.sb.get.disk[usage]'
+          delay: '0'
+          units: B
+          description: "Original value is in B"
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.storage_box.stats.size
+          master_item:
+            key: hetzner.sb.get
+        - uuid: 383d3600fe924dc29b64a705966a106c
+          name: 'Access: WebDAV'
+          type: DEPENDENT
+          key: 'hetzner.sb.get.service[webdav]'
+          delay: '0'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.webdav_enabled
+            - type: REGEX
+              parameters:
+                - 'true'
+                - '1'
+              error_handler: CUSTOM_VALUE
+              error_handler_params: '0'
+          master_item:
+            key: hetzner.sb.get.access
+          triggers:
+            - uuid: ad4b69decb9b4a91874a76f2ce2b1e69
+              expression: 'last(/Hetzner StorageBox status by AM/hetzner.sb.get.service[webdav])=0'
+              recovery_mode: RECOVERY_EXPRESSION
+              recovery_expression: 'last(/Hetzner StorageBox status by AM/hetzner.sb.get.service[webdav])=1'
+              name: 'WebDAV service is not active'
+              priority: WARNING
+              manual_close: 'YES'
+        - uuid: 4db3a9abd7f9425b9910b73b553d2a3c
+          name: 'Status: Active'
+          type: DEPENDENT
+          key: 'hetzner.sb.get.status[active]'
+          delay: '0'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.storage_box.status
+            - type: REGEX
+              parameters:
+                - active
+                - '1'
+              error_handler: CUSTOM_VALUE
+              error_handler_params: '0'
+          master_item:
+            key: hetzner.sb.get
+          triggers:
+            - uuid: 32cb4a42112b4e00ad2b262bc9c6dab6
+              expression: 'last(/Hetzner StorageBox status by AM/hetzner.sb.get.status[active])=0'
+              recovery_mode: RECOVERY_EXPRESSION
+              recovery_expression: 'last(/Hetzner StorageBox status by AM/hetzner.sb.get.status[active])=1'
+              name: 'Server is NOT ACTIVE'
+              priority: DISASTER
+              manual_close: 'YES'
+        - uuid: 381c39f8e523441eb330f4e9f7de978d
+          name: 'Status: Deprecated'
+          type: DEPENDENT
+          key: 'hetzner.sb.get.status[deprecated]'
+          delay: '0'
+          value_type: TEXT
+          trends: '0'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.storage_box.storage_box_type.deprecation
+            - type: JAVASCRIPT
+              parameters:
+                - |
+                  res = (value === "null") ? "false" : value
+                  return res
+          master_item:
+            key: hetzner.sb.get
+          triggers:
+            - uuid: 074ac9c2bfb74ce188e041b5a2747b72
+              expression: 'last(/Hetzner StorageBox status by AM/hetzner.sb.get.status[deprecated])<>"false"'
+              recovery_mode: RECOVERY_EXPRESSION
+              recovery_expression: 'last(/Hetzner StorageBox status by AM/hetzner.sb.get.status[deprecated])="false"'
+              name: 'Server will be DEPRECATED'
+              priority: DISASTER
+              manual_close: 'YES'
+        - uuid: a1e065e036c641e984744704a28bf350
+          name: 'Status: Location'
+          type: DEPENDENT
+          key: 'hetzner.sb.get.status[location]'
+          delay: '0'
+          value_type: TEXT
+          trends: '0'
+          preprocessing:
+            - type: JSONPATH
+              parameters:
+                - $.storage_box.location.description
+          master_item:
+            key: hetzner.sb.get
+      tags:
+        - tag: class
+          value: service
+        - tag: class
+          value: network
+        - tag: target
+          value: cloud
+        - tag: target
+          value: hetzner
+      macros:
+        - macro: '{$HETZNER.SB.API.ID}'
+          description: "Must be configured under specific host (can be obtained in the Hetzner Robot console)."
+        - macro: '{$HETZNER.SB.API.PASSWORD}'
+          description: "Must be configured under specific host (can be obtained in the Hetzner Robot console)."
+        - macro: '{$HETZNER.SB.API.TIMEOUT}'
+          value: 30s
+          description: "Response timeout for Hetzner API."
+        - macro: '{$HETZNER.SB.API.TOKEN}'
+          description: "(can be obtained listing all StorageBoxes via the main API endpoint)"
+        - macro: '{$HETZNER.SB.API.URL}'
+          value: 'https://api.hetzner.com/v1/storage_boxes'
+          description: "[deprecated] https://robot-ws.your-server.de/storagebox"
+        - macro: '{$HETZNER.SB.API.USERNAME}'
+          description: "Must be configured under specific host (can be obtained in the Hetzner Robot console)."
+      valuemaps:
+        - uuid: dfe7e3ffb5634673b4f8ca1232d8a5ea
+          name: Statuses
+          mappings:
+            - value: 'true'
+              newvalue: '1'
+            - value: 'false'
+              newvalue: '0'
+  graphs:
+    - uuid: 747c77b8f398452ca03f37cf7aedf5f7
+      name: 'Disk space'
+      show_triggers: 'NO'
+      graph_items:
+        - color: 4CAF50
+          calc_fnc: ALL
+          item:
+            host: 'Hetzner StorageBox status by AM'
+            key: 'hetzner.sb.get.disk[free]'
+        - sortorder: '1'
+          color: FF0000
+          calc_fnc: ALL
+          item:
+            host: 'Hetzner StorageBox status by AM'
+            key: 'hetzner.sb.get.disk[usage]'

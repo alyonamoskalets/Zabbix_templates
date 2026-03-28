@@ -1,0 +1,59 @@
+zabbix_export:
+  version: '6.4'
+  template_groups:
+    - uuid: bcb1a2cf5f00485dba893532a87f6245
+      name: Custom
+    - uuid: 5c3cfb61e739490ea7977aaff5af454e
+      name: Custom/Windows
+  templates:
+    - uuid: ab4f2b1de80640859c047ba1a12538ce
+      template: 'Disconnect idle remote sessions on Windows by AM'
+      name: 'Disconnect idle remote sessions on Windows by AM'
+      description: |
+       Disconnects idle remote users sessions on Windows machine by running Powershell script* remotely on the target hosts every 12 hours.
+       ----------
+       Triggers an INFORMATIVE event if there were any users logged off by the script.
+       ----------
+       IMPORTANT: Zabbix Agent configuration file (zabbix_agentd.conf) must be changed:
+       Timeout=30
+       AllowKey=system.run[*]
+       ----------
+       *The script must be present in the directory on the target host specified by a local macro: {$SCRIPT.NAME}
+       ----------
+       Template author:
+       https://github.com/alyonamoskalets
+      vendor:
+        name: alyonamoskalets
+        version: 6.4-0
+      groups:
+        - name: Custom
+        - name: Custom/Windows
+      items:
+        - uuid: 989c51f190e6495db8535f5645d5fb1e
+          name: 'Log off inactive users'
+          key: 'system.run[powershell -NoProfile -ExecutionPolicy Bypass -File "{$SCRIPT.NAME}"]'
+          delay: 12h
+          history: 7d
+          value_type: TEXT
+          trends: '0'
+          tags:
+            - tag: component
+              value: users
+          triggers:
+            - uuid: 704c1dc3e0d049e6aef3d0a656e8d2ea
+              expression: 'last(/Disconnect idle remote sessions on Windows by AM/system.run[powershell -NoProfile -ExecutionPolicy Bypass -File "{$SCRIPT.NAME}"])<>"\"NULL\""'
+              recovery_mode: RECOVERY_EXPRESSION
+              recovery_expression: 'last(/Disconnect idle remote sessions on Windows by AM/system.run[powershell -NoProfile -ExecutionPolicy Bypass -File "{$SCRIPT.NAME}"])="\"NULL\""'
+              name: 'Users logged off'
+              priority: INFO
+              manual_close: 'YES'
+      tags:
+        - tag: class
+          value: os
+        - tag: component
+          value: users
+        - tag: target
+          value: windows
+      macros:
+        - macro: '{$SCRIPT.NAME}'
+          value: 'C:\Path\to\Disconnect_idle_remote_sessions_on_Windows.ps1'

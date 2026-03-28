@@ -1,0 +1,70 @@
+zabbix_export:
+  version: '6.4'
+  template_groups:
+    - uuid: bcb1a2cf5f00485dba893532a87f6245
+      name: Custom
+  templates:
+    - uuid: 237989ac7c544809a0f8781cfaedcf27
+      template: 'ICMP Ping by AM'
+      name: 'ICMP Ping by AM'
+      description: |
+       Simply pings a device every 1 minute.
+       Triggers a DISASTER severity event if host is not available.
+       
+       USAGE: Define Zabbix Agent as an interface and write in an IP address.
+       (No need to actually install Zabbix Agent on the target.)
+       
+       https://github.com/alyonamoskalets
+      vendor:
+        name: alyonamoskalets
+        version: 6.4-0
+      groups:
+        - name: Custom
+      items:
+        - uuid: 46a7e315e17a4cb79a8e6d0f6ff63c89
+          name: 'ICMP: ICMP ping'
+          description: |
+           The host accessibility by ICMP ping.
+           
+           0 - ICMP ping fails;
+           1 - ICMP ping successful.
+          type: SIMPLE
+          key: icmpping
+          history: 7d
+          valuemap:
+            name: 'Service state'
+          tags:
+            - tag: component
+              value: health
+            - tag: component
+              value: network
+          triggers:
+            - uuid: 7942e1af028a44329b3ae9b8e5afba2e
+              expression: 'max(/ICMP Ping by AM/icmpping,#2)=0'
+              name: 'Host is down'
+              priority: DISASTER
+              description: "Last 2 attempts returned timeout. Please check device connectivity."
+              manual_close: 'YES'
+              tags:
+                - tag: scope
+                  value: availability
+      tags:
+        - tag: class
+          value: network
+        - tag: target
+          value: icmp
+      macros:
+        - macro: '{$ICMP_LOSS_WARN}'
+          value: '20'
+          description: 'Warning threshold of ICMP packet loss in %.'
+        - macro: '{$ICMP_RESPONSE_TIME_WARN}'
+          value: '0.15'
+          description: "Warning threshold of the average ICMP response time in seconds."
+      valuemaps:
+        - uuid: 0be2b29e7fe4424687f969a73e36aa23
+          name: 'Service state'
+          mappings:
+            - value: '0'
+              newvalue: Down
+            - value: '1'
+              newvalue: Up

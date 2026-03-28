@@ -11,6 +11,7 @@ zabbix_export:
       name: 'Cloudflare DNS zone status by AM'
       description: |
        Checks the specified Cloudflare DNS zone status every 1 hour.
+       Triggers a HIGH severity event if the zone is not available via API.
        ----------
        USAGE: Zabbix host must be created:
        1) without any interfaces;
